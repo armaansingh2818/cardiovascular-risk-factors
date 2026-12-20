@@ -61,7 +61,7 @@ library(readxl)
 
 # Import Data  
 ```{r}
-heart = read.csv("/Users/armaan/Downloads/heart_2020_cleaned.csv")
+heart = read.csv("/Users/armaan/University Stuff/R-Projects/cardiovascular-risk-factors/heart_2020_cleaned.csv")
 head(heart, 5)
 ```
 
@@ -92,11 +92,15 @@ heart = heart %>%
 table(heart$AgeCategory, heart$AgeGroup)
 ```
 # Exploratory Data Visualization
+
+This barplot explores age groups, alongside the distribution of sexes within each age group
 ```{r}
 
 ggplot(heart, aes(x = AgeGroup, fill = Sex)) + geom_bar(position = "dodge") + labs(title = "Distribution of Age Groups & Gender", x = "Age Group", y = "Count") + theme_minimal()
 
 ```
+
+This barplot visualizes the % of heart disease for females and males, separated by age group
 ```{r}
 ggplot(heart, aes(x = AgeGroup, fill = HeartDisease)) + geom_bar(position = "fill") + facet_wrap(~Sex) + scale_y_continuous(labels = scales::percent) + labs(title = "Heart Disease Prevalence across Age Groups by Sex", x = "Age Group", y = "Proportion") + theme_minimal()
 ```
@@ -106,12 +110,15 @@ Part 1: Smoking vs Heart Disease
   
 # Data Inspection  
 
+Check any missing values within our four variables of interest
 ```{r}
 heart %>%
-  summarize(missing_HeartDisease = sum(is.na(HeartDisease) & HeartDisease == ""),
-  missing_Smoking = sum(is.na(Smoking) & Smoking == ""),
-  missing_Sex = sum(is.na(Sex) & Sex == ""),
-  missing_AgeCategory = sum(is.na(AgeCategory) & AgeCategory == ""))
+  summarize(missing_HeartDisease = sum(is.na(HeartDisease) | HeartDisease == ""),
+  missing_Smoking = sum(is.na(Smoking) | Smoking == ""),
+  missing_Sex = sum(is.na(Sex) | Sex == ""),
+  missing_AgeCategory = sum(is.na(AgeCategory) | AgeCategory == ""))
+
+
 ```
 
 # Compute each subgroup size to check whether there are enough observations
@@ -124,6 +131,7 @@ Smoking_stat = heart %>%
   HeartDisease_No = sum(HeartDisease == "No"),
   prevalence = round(HeartDisease_Yes / n, digits = 4),
   .groups = "drop")
+
 
 Smoking_stat
 
