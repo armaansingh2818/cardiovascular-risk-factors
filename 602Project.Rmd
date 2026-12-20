@@ -1,0 +1,335 @@
+---
+title: "602_project"
+output: "html_document"
+date: "2026-10-04"
+---
+
+##Setup
+```{r}
+library(aod)
+library(binom)
+library(car)
+library(collapsibleTree)
+library(dbplyr)
+library(dplyr)
+library(Ecdat)
+library(EnvStats)
+library(faraway)
+library(ggformula)
+library(ggplot2)
+library(ggpubr)
+library(gmodels)
+library(gridExtra)
+library(htmltools)
+library(ISLR)
+library(knitr)
+library(lawstat)
+library(leaps)
+library(lmtest)
+library(MASS)
+library(markdown)
+library(mctest)
+library(mosaic)
+library(mdsr)
+library(mosaicData)
+library(olsrr)
+library(plyr)
+library(purrr)
+library(plotly)
+library(resampledata)
+library(rmarkdown)
+library(rpart)
+library(rlang)
+library(rpart.plot)
+library(rvest)
+library(SDaA)
+library(shiny)
+library(stringi)
+library(tibble)
+library(tidyr)
+library(tidyselect)
+library(tinytex)
+library(yaml)
+library(shiny)
+library(aod)
+library(ROCR)
+library(pROC)
+library(GGally)
+library(mctest)
+library(readxl)
+```
+
+# Import Data  
+```{r}
+heart = read.csv("/Users/armaan/Downloads/heart_2020_cleaned.csv")
+head(heart, 5)
+```
+
+# Understand Data  
+
+```{r}
+str(heart)
+```
+
+```{r}
+unique(heart$HeartDisease)
+unique(heart$Smoking)
+unique(heart$Sex)
+unique(heart$AgeCategory)
+```
+
+# Divide observations into 3 age groups   
+
+```{r}
+heart = heart %>%
+  mutate(AgeGroup = case_when(AgeCategory %in% c("18-24", "25-29", "30-34", "35-39") ~ "18-39",
+  AgeCategory %in% c("40-44", "45-49", "50-54", "55-59") ~ "40-59",
+  AgeCategory %in% c("60-64", "65-69", "70-74", "75-79", "80 or older") ~ "60+"))
+
+```
+
+```{r}
+table(heart$AgeCategory, heart$AgeGroup)
+```
+# Exploratory Data Visualization
+```{r}
+
+ggplot(heart, aes(x = AgeGroup, fill = Sex)) + geom_bar(position = "dodge") + labs(title = "Distribution of Age Groups & Gender", x = "Age Group", y = "Count") + theme_minimal()
+
+```
+```{r}
+ggplot(heart, aes(x = AgeGroup, fill = HeartDisease)) + geom_bar(position = "fill") + facet_wrap(~Sex) + scale_y_continuous(labels = scales::percent) + labs(title = "Heart Disease Prevalence across Age Groups by Sex", x = "Age Group", y = "Proportion") + theme_minimal()
+```
+
+
+Part 1: Smoking vs Heart Disease  
+  
+# Data Inspection  
+
+```{r}
+heart %>%
+  summarize(missing_HeartDisease = sum(is.na(HeartDisease) & HeartDisease == ""),
+  missing_Smoking = sum(is.na(Smoking) & Smoking == ""),
+  missing_Sex = sum(is.na(Sex) & Sex == ""),
+  missing_AgeCategory = sum(is.na(AgeCategory) & AgeCategory == ""))
+```
+
+# Compute each subgroup size to check whether there are enough observations
+
+```{r}
+Smoking_stat = heart %>%
+  group_by(AgeGroup, Sex, Smoking) %>%
+  summarise(n = n(),
+  HeartDisease_Yes = sum(HeartDisease == "Yes"),
+  HeartDisease_No = sum(HeartDisease == "No"),
+  prevalence = round(HeartDisease_Yes / n, digits = 4),
+  .groups = "drop")
+
+Smoking_stat
+
+```
+  
+    
+# calculate prevalence difference in the sample. 
+
+```{r}
+prop_diff = Smoking_stat %>%
+  group_by(AgeGroup, Sex) %>%
+  summarise(
+    phat_smoke = prevalence[Smoking == "Yes"],
+    phat_nonsmoke = prevalence[Smoking == "No"],
+    prevalence_diff = phat_smoke - phat_nonsmoke,
+    .groups = "drop"
+  )
+
+prop_diff
+```
+
+
+# Bootstrap Method
+
+```{r}
+set.seed(1000)
+N_iterations = 2000
+bootstrap_results = data.frame()
+
+age_groups = sort(unique(heart$AgeGroup))
+sex_groups = unique(heart$Sex)
+
+age_groups
+sex_groups
+
+for (age in age_groups) {
+  for (sex in sex_groups) {
+    smoke_data = filter(heart, AgeGroup == age, Sex == sex, Smoking == "Yes")
+    nonsmoke_data = filter(heart, AgeGroup == age, Sex == sex, Smoking == "No")
+    
+    boot_diff = numeric(N_iterations)
+    phat_smoke = numeric(N_iterations)
+    phat_nonsmoke = numeric(N_iterations)
+    
+    for (i in 1:N_iterations) {
+      boot_smoke = sample(smoke_data$HeartDisease, nrow(smoke_data), replace = TRUE)
+      boot_nonsmoke = sample(nonsmoke_data$HeartDisease, nrow(nonsmoke_data), replace = TRUE)
+      
+      phat_smoke[i] = mean(boot_smoke == "Yes")
+      phat_nonsmoke[i] = mean(boot_nonsmoke == "Yes")
+      
+      boot_diff[i] = phat_smoke[i] - phat_nonsmoke[i]
+    }
+    
+    bootstrap_temp_results = data.frame(AgeGroup = age, Sex = sex, phat_smoke, phat_nonsmoke, boot_diff)
+    bootstrap_results = rbind(bootstrap_results, bootstrap_temp_results)
+  }
+}
+
+head(bootstrap_results)
+```
+
+
+# BootStrap CI
+
+```{r}
+bootstrap_CI = bootstrap_results %>%
+  group_by(AgeGroup, Sex) %>%
+  summarise(lower_CI = round(qdata(~ boot_diff, 0.025), digits = 4),
+    upper_CI = round(qdata(~ boot_diff, 0.975), digits = 4),
+    .groups = "drop")
+
+bootstrap_CI
+```
+
+
+# combine sample prevalence difference and Bootstrap Ci
+
+```{r}
+
+smoking_results = prop_diff %>%
+  left_join(bootstrap_CI, by = c("AgeGroup", "Sex"))
+
+smoking_results
+```
+
+
+# Data Visualization 
+
+```{r}
+ggplot(bootstrap_results, aes(x = AgeGroup, y = boot_diff, fill = Sex)) + geom_boxplot() + xlab("Age Group") + ylab("Prevalence Difference") + ggtitle("Bootstrap Distribution of Prevalence Differences", subtitle = "Based on 2,000 Bootstrap Iterations for Each Age and Sex Subgroup") +  geom_hline(yintercept = 0, linetype = "dashed")
+```
+
+
+Part 2: BMI vs Heart Disease  
+  
+# Data Inspection  
+
+
+```{r}
+heart %>%
+  summarise(
+    missing_BMI = sum(is.na(BMI)),
+    missing_HeartDisease = sum(is.na(HeartDisease) | HeartDisease == ""),
+    missing_Sex = sum(is.na(Sex) | Sex == ""),
+    missing_AgeCategory = sum(is.na(AgeCategory) | AgeCategory == "")
+  )
+```
+
+# compute each subgroup size to check whether there are enough observations
+
+```{r}
+BMI_stat = heart %>%
+  group_by(AgeGroup, Sex, HeartDisease) %>%
+  summarise(
+    n = n(),
+    mean_BMI = mean(BMI),
+    sd_BMI = sd(BMI),
+    .groups = "drop")
+
+BMI_stat
+#View(BMI_stat)
+```
+
+
+# Q-Q plots for normality checking 
+
+```{r}
+ggplot(heart, aes(sample = BMI)) + stat_qq(col = 'blue') + stat_qq_line(col = 'red') + facet_grid(Sex + HeartDisease ~ AgeGroup) + ggtitle("Normal Q-Q Plots of BMI", subtitle = "Stratified by Age Group, Sex")
+```
+
+
+# Calculate mean difference in the sample  
+
+
+```{r}
+BMI_diff = BMI_stat %>%
+  group_by(AgeGroup, Sex) %>%
+  summarise(
+    mean_heart = mean_BMI[HeartDisease == "Yes"],
+    mean_noheart = mean_BMI[HeartDisease == "No"],
+    mean_diff = mean_heart - mean_noheart,
+    .groups = "drop"
+  )
+
+BMI_diff
+```
+
+
+
+# t.test to calculate p-value  
+
+```{r}
+age_groups = sort(unique(heart$AgeGroup))
+sex_groups = unique(heart$Sex)
+
+welch_results = data.frame()
+
+for (age in age_groups) {
+  for (sex in sex_groups) {
+    
+    subgroup = heart %>%
+      filter( AgeGroup == age, Sex == sex)
+    
+    test_result = t.test(
+      subgroup$BMI[subgroup$HeartDisease == "Yes"],
+      subgroup$BMI[subgroup$HeartDisease == "No"],
+      alternative = "two.sided",
+      var.equal = FALSE)
+    
+    temp_result = data.frame(
+      AgeGroup = age,
+      Sex = sex,
+      lower_CI = test_result$conf.int[1],
+      upper_CI = test_result$conf.int[2],
+      t_value = unname(test_result$statistic),
+      df = unname(test_result$parameter),
+      p_value = test_result$p.value)
+    
+    welch_results = rbind(welch_results, temp_result)
+  }
+}
+
+welch_results
+```
+
+# combine sample mean difference and Ci  
+
+```{r}
+BMI_results = BMI_diff %>%
+  left_join(welch_results, by = c("AgeGroup", "Sex"))
+
+BMI_results
+```
+
+  
+    
+# Data Visualization  
+
+```{r}
+
+bmi_diff = heart %>%
+  group_by(Sex, AgeGroup, HeartDisease) %>%
+  summarise(mean_bmi = mean(BMI, na.rm = TRUE), .groups = "drop") %>%
+  tidyr::pivot_wider(names_from = HeartDisease, values_from = mean_bmi) %>%
+  mutate(bmi_difference = Yes - No)
+
+ggplot(bmi_diff, aes(x = AgeGroup, y = bmi_difference, fill = Sex)) + geom_col(position = "dodge", width = 0.6) + labs(x = "Age Group", y = "BMI Elevation in Heart Disease Group", title = "Higher BMI associated with Heart Disease across Subgroups", subtitle = "Difference in Mean BMI") 
+```
